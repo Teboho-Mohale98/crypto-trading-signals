@@ -1,26 +1,20 @@
-interface CacheEntry {
+interface Entry {
   expiresAt: number;
-  value: unknown;
+  value: Promise<unknown>;
 }
 
-const store = new Map<string, CacheEntry>();
+const store = new Map<string, Entry>();
 
-export async function cached<T>(
-  key: string,
-  ttlMs: number,
-  loader: () => Promise<T>,
-): Promise<T> {
+/** Share one request between concurrent callers, and keep its result for `ttlMs`. */
+export function cached<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
   const now = Date.now();
   const hit = store.get(key);
-  if (hit && hit.expiresAt > now) {
-    return hit.value as T;
-  }
+  if (hit && hit.expiresAt > now) return hit.value as Promise<T>;
 
-  const value = await loader();
-  store.set(key, { expiresAt: Date.now() + ttlMs, value });
+  const value = loader();
+  store.set(key, { expiresAt: now + ttlMs, value });
+  value.catch(() => {
+    if (store.get(key)?.value === value) store.delete(key);
+  });
   return value;
-}
-
-export function clearCache(): void {
-  store.clear();
 }

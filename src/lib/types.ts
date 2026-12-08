@@ -1,8 +1,8 @@
-export type SignalAction = "STRONG_BUY" | "BUY" | "NEUTRAL" | "SELL" | "STRONG_SELL";
-
 export type Market = "crypto" | "forex" | "index";
 
 export type Interval = "15m" | "30m" | "1h" | "4h" | "1d";
+
+export type Side = "long" | "short";
 
 export interface Candle {
   t: number;
@@ -24,194 +24,118 @@ export interface SymbolConfig {
   featured?: boolean;
 }
 
-export interface RuleResult {
-  indicator:
-    | "RSI"
-    | "EMA"
-    | "MACD"
-    | "TREND"
-    | "BOLLINGER"
-    | "STOCH_RSI"
-    | "DIVERGENCE"
-    | "ADX";
-  vote: SignalAction;
-  weight: number;
-  title: string;
-  detail: string;
-}
-
-export type StrategyId =
-  | "trend"
-  | "momentum"
-  | "mean_reversion"
-  | "breakout"
-  | "divergence";
-
-export interface StrategyResult {
-  id: StrategyId;
-  label: string;
-  direction: "long" | "short" | "flat";
-  action: SignalAction;
-  strength: number;
-  detail: string;
-}
-
-export type OrderType =
-  | "MARKET"
-  | "BUY_LIMIT"
-  | "SELL_LIMIT"
-  | "BUY_STOP"
-  | "SELL_STOP"
-  | "BUY_STOP_LIMIT"
-  | "SELL_STOP_LIMIT";
-
-export interface ExecutionAdvice {
-  orderType: OrderType | null;
-  stopPrice: number | null;
-  limitPrice: number | null;
-  reason: string;
-}
-
-export interface SignalSummary {
-  action: SignalAction;
-  confidence: number;
-  score: number;
-  maxScore: number;
-  tier: "STRONG" | "STANDARD" | "NEUTRAL";
-  strategies: StrategyResult[];
-  execution: ExecutionAdvice;
-}
-
-export interface IndicatorSnapshot {
-  rsi: number | null;
-  ema20: number | null;
-  ema50: number | null;
-  macd: number | null;
-  macdSignal: number | null;
-  macdHistogram: number | null;
-  macdHistogramPrev: number | null;
-  bbUpper: number | null;
-  bbMiddle: number | null;
-  bbLower: number | null;
-  stochRsi: number | null;
-  adx: number | null;
-  pdi: number | null;
-  mdi: number | null;
-  atr: number | null;
-}
-
 export interface MarketStats {
   price: number;
-  change24h: number;
   changePercent24h: number;
-  high24h: number;
-  low24h: number;
-  volume24h: number;
-  quoteVolume24h: number;
 }
 
-export interface DivergenceInfo {
-  rsi: "bullish" | "bearish" | null;
-  note: string;
+/** A finished trade. `multiple` is profit divided by the amount risked, after costs. */
+export interface Trade {
+  side: Side;
+  entryTime: number;
+  entry: number;
+  initialStop: number;
+  exitTime: number;
+  exit: number;
+  multiple: number;
 }
 
-export interface TradeLevels {
-  atr: number | null;
-  entry: number | null;
-  stopLoss: number | null;
-  tp1: number | null;
-  tp2: number | null;
-  tp3: number | null;
-  tp4: number | null;
-  riskPercent: number | null;
-  tp1Percent: number | null;
-  tp2Percent: number | null;
-  tp3Percent: number | null;
-  tp4Percent: number | null;
-  riskReward: number | null;
+export interface OpenTrade {
+  side: Side;
+  entryTime: number;
+  entry: number;
+  initialStop: number;
+  stop: number;
+  /** Best close since entry; the trailing stop hangs off this. */
+  best: number;
 }
 
-export interface BacktestMetrics {
-  wins: number;
-  losses: number;
-  total: number;
+/**
+ * enter: the last closed candle broke out; the tested entry is now.
+ * hold:  the breakout happened earlier and the trailing stop has not been hit.
+ * wait:  nothing to do until `trigger` is broken on a candle close.
+ */
+export type StatusKind = "enter" | "hold" | "wait";
+
+export interface Status {
+  kind: StatusKind;
+  side: Side;
+  /** Close beyond this level to trigger an entry (wait only). */
+  trigger: number | null;
+  triggerDistancePercent: number | null;
+  /** Stop for a trade taken now (enter), or the current trailing stop (hold). */
+  stop: number | null;
+  position: OpenTrade | null;
+  atr: number;
+  trendAverage: number;
+  /** Price is on the correct side of the 200 average. */
+  trendOk: boolean;
+  signalTime: number;
+}
+
+export interface Performance {
+  trades: number;
   winRate: number;
-  avgMovePercent: number;
-  avgWinMovePercent: number;
-  avgLossMovePercent: number;
+  /** Average profit per trade, as a multiple of the amount risked, after costs. */
+  expectancy: number;
+  profitFactor: number | null;
+  maxDrawdown: number;
+  avgWin: number;
+  avgLoss: number;
 }
 
-export interface BacktestResult {
-  buy: BacktestMetrics;
-  sell: BacktestMetrics;
-  strongBuy: BacktestMetrics;
-  strongSell: BacktestMetrics;
-  horizonCandles: number;
-  thresholdPercent: number;
-  candlesCount: number;
-  evaluatedCandles: number;
+export interface PeriodStats {
+  trades: number;
+  winRate: number;
+  expectancy: number;
 }
 
-export interface AnalysisSeries {
-  ema20: (number | null)[];
-  ema50: (number | null)[];
-  rsi: (number | null)[];
-  macd: (number | null)[];
-  macdSignal: (number | null)[];
-  macdHistogram: (number | null)[];
-  bbUpper: (number | null)[];
-  bbMiddle: (number | null)[];
-  bbLower: (number | null)[];
-  stochRsi: (number | null)[];
-  adx: (number | null)[];
-  atr: (number | null)[];
+export interface SideEvidence {
+  earlier: PeriodStats;
+  later: PeriodStats;
+  passed: boolean;
+  /** Later period, risking 1% of equity per trade with at most 5 open. */
+  portfolio: { trades: number; returnPercent: number; drawdownPercent: number };
+}
+
+export interface EvidenceCell {
+  from: number;
+  split: number;
+  to: number;
+  /** Average price change of the market's instruments over the later period. */
+  holdPercent: number;
+  long: SideEvidence;
+  short: SideEvidence;
 }
 
 export interface SymbolSummary {
   symbol: string;
   interval: Interval;
   market: MarketStats;
-  signal: SignalSummary;
-  indicators: IndicatorSnapshot;
+  /** Sides with positive results in both test periods. Empty means: do not trade. */
+  testedSides: Side[];
+  status: Status;
   sparkline: number[];
-  dataSource: string;
   updatedAt: number;
 }
 
 export interface SymbolAnalysis extends SymbolSummary {
   candles: Candle[];
-  series: AnalysisSeries;
-  divergence: DivergenceInfo;
-  tradeLevels: TradeLevels;
-  backtest: BacktestResult;
-}
-
-export interface OverviewAggregate {
-  trackedSymbols: number;
-  totalQuoteVolume24h: number;
-  avgChangePercent24h: number;
-  longs: number;
-  shorts: number;
-  best: { symbol: string; changePercent24h: number } | null;
-  worst: { symbol: string; changePercent24h: number } | null;
+  series: {
+    trend: (number | null)[];
+    channelHigh: (number | null)[];
+    channelLow: (number | null)[];
+    rsi: (number | null)[];
+  };
+  costPercent: number;
+  performance: Performance;
+  trades: Trade[];
+  historyFrom: number;
+  dataSource: string;
 }
 
 export interface SignalsResponse {
   interval: Interval;
   results: SymbolSummary[];
-  aggregates: OverviewAggregate;
   errors: { symbol: string; message: string }[];
-}
-
-export interface SentimentPoint {
-  value: number;
-  classification: string;
-  timestamp: number;
-}
-
-export interface SentimentResponse {
-  value: number;
-  classification: string;
-  updatedAt: number;
-  history: SentimentPoint[];
 }

@@ -142,7 +142,6 @@ export const INDEX_SYMBOLS: SymbolConfig[] = [
   { symbol: "^IXIC", base: "COMP", quote: "USD", label: "Nasdaq", accent: "#3b82f6", description: "Nasdaq Composite", market: "index", featured: true },
   { symbol: "^DJI", base: "DJI", quote: "USD", label: "Dow Jones", accent: "#0891b2", description: "Dow Jones Industrial Avg", market: "index", featured: true },
   { symbol: "^RUT", base: "RUT", quote: "USD", label: "Russell 2000", accent: "#7c3aed", description: "Russell 2000 Index", market: "index" },
-  { symbol: "^VIX", base: "VIX", quote: "USD", label: "CBOE VIX", accent: "#dc2626", description: "Volatility Index", market: "index" },
   { symbol: "^N225", base: "NKY", quote: "JPY", label: "Nikkei 225", accent: "#e11d48", description: "Nikkei 225 (Japan)", market: "index" },
   { symbol: "^HSI", base: "HSI", quote: "HKD", label: "Hang Seng", accent: "#db2777", description: "Hang Seng (Hong Kong)", market: "index" },
   { symbol: "000001.SS", base: "SHCOMP", quote: "CNY", label: "Shanghai", accent: "#ea580c", description: "Shanghai Composite (China)", market: "index" },
@@ -169,62 +168,33 @@ export const INSTRUMENTS: SymbolConfig[] = [
 export const MARKETS: { value: Market; label: string }[] = [
   { value: "crypto", label: "Crypto" },
   { value: "forex", label: "Forex" },
-  { value: "index", label: "Index" },
+  { value: "index", label: "Indices" },
 ];
-
-// Backwards-compatible alias: the original 12 crypto pairs.
-export const SYMBOLS = CRYPTO_SYMBOLS;
 
 export const INTERVALS: { value: Interval; label: string }[] = [
   { value: "15m", label: "15m" },
   { value: "30m", label: "30m" },
-  { value: "1h", label: "1H" },
-  { value: "4h", label: "4H" },
-  { value: "1d", label: "1D" },
+  { value: "1h", label: "1h" },
+  { value: "4h", label: "4h" },
+  { value: "1d", label: "1 day" },
 ];
 
-export const DEFAULT_INTERVAL: Interval = "1h";
+// The slowest chart has the strongest test results in every market that passed.
+export const DEFAULT_INTERVAL: Interval = "1d";
 
-export function instrumentsByMarket(market: Market | "all"): SymbolConfig[] {
-  return market === "all" ? INSTRUMENTS : INSTRUMENTS.filter((s) => s.market === market);
+export const ACCOUNT_CURRENCIES = ["ZAR", "USD", "EUR", "GBP"] as const;
+export type AccountCurrency = (typeof ACCOUNT_CURRENCIES)[number];
+
+export function parseInterval(value: string | null): Interval {
+  return INTERVALS.find((i) => i.value === value)?.value ?? DEFAULT_INTERVAL;
 }
 
-export function isKnownSymbol(symbol: string): boolean {
-  return INSTRUMENTS.some((s) => s.symbol === symbol);
+export function findInstrument(symbol: string | null): SymbolConfig | undefined {
+  return INSTRUMENTS.find((s) => s.symbol === symbol);
 }
 
 export function getSymbolConfig(symbol: string): SymbolConfig {
-  const found = INSTRUMENTS.find((s) => s.symbol === symbol);
-  if (found) return found;
-
-  const market: Market =
-    symbol.endsWith("=X") ? "forex" :
-    symbol.startsWith("^") || /^\d+\./.test(symbol) ? "index" :
-    "crypto";
-  const base =
-    market === "forex"
-      ? symbol.replace(/=X$/, "").slice(0, 3)
-      : symbol.replace(/=\d+$/, "").replace(/\.\w+$/, "").replace(/\^/, "");
-  const quote =
-    market === "forex"
-      ? symbol.replace(/=X$/, "").slice(3) || "USD"
-      : market === "index"
-        ? "USD"
-        : "USDT";
-  return {
-    symbol,
-    base,
-    quote,
-    label: market === "index" ? base : `${base}/${quote}`,
-    accent: "#38bdf8",
-    description: base,
-    market,
-  };
-}
-
-export function isValidSymbol(symbol: string): boolean {
-  if (isKnownSymbol(symbol)) return true;
-  if (/^[A-Z0-9]{6}=X$/.test(symbol)) return true;
-  if (/^\^[A-Z0-9]{2,8}$/.test(symbol)) return true;
-  return /^[A-Z0-9]{2,20}$/.test(symbol);
+  const found = findInstrument(symbol);
+  if (!found) throw new Error(`Unknown symbol ${symbol}`);
+  return found;
 }

@@ -1,152 +1,71 @@
-import { runBacktest } from "@/lib/backtest";
-import {
-  computeIndicators,
-  computeTradeLevels,
-  divisionInfoFrom,
-  evaluateSignal,
-} from "@/lib/signal-engine";
-import type {
-  Candle,
-  Interval,
-  MarketStats,
-  SymbolAnalysis,
-  SymbolSummary,
-  TradeLevels,
-} from "@/lib/types";
+import { closedOnly } from "@/lib/candles";
+import { roundTripCostPercent } from "@/lib/costs";
+import { testedSides } from "@/lib/evidence";
+import { rsi } from "@/lib/indicators";
+import { sourceOf } from "@/lib/markets";
+import { computeInputs, currentStatus, replay, summarize, WARMUP } from "@/lib/strategy";
+import type { Candle, Interval, MarketStats, Side, SymbolAnalysis, SymbolConfig, SymbolSummary } from "@/lib/types";
 
-const SPARK_POINTS = 48;
-const CHART_CANDLES = 160;
+const CHART_CANDLES = 300;
+const SPARK_POINTS = 40;
+const DAY_MS = 86_400_000;
 
-function downsample(values: number[], points: number): number[] {
-  if (values.length <= points) return values;
-  const out: number[] = [];
-  const step = values.length / points;
-  for (let i = 0; i < points; i++) {
-    out.push(values[Math.min(values.length - 1, Math.floor(i * step))]);
+export const MIN_CANDLES = WARMUP + 20;
+
+function marketStats(candles: Candle[], interval: Interval): MarketStats {
+  const last = candles[candles.length - 1];
+  let base = candles[Math.max(0, candles.length - 2)];
+  if (interval !== "1d") {
+    for (let i = candles.length - 1; i >= 0; i--) {
+      base = candles[i];
+      if (base.t <= last.t - DAY_MS) break;
+    }
   }
-  return out;
+  return { price: last.c, changePercent24h: (last.c / base.c - 1) * 100 };
 }
 
-function sliceSeries(
-  series: (number | null)[],
-  start: number,
-): (number | null)[] {
-  return series.slice(start);
-}
-
-export function buildSummary(
-  symbol: string,
-  interval: Interval,
-  candles: Candle[],
-  host: string,
-  market: MarketStats,
-): SymbolSummary {
-  const ind = computeIndicators(candles);
-  const signal = evaluateSignal(candles, ind);
-  const now = Date.now();
-
-  return {
-    symbol,
+function evaluate(config: SymbolConfig, interval: Interval, all: Candle[], now: number) {
+  const candles = closedOnly(all, interval, config.market, now);
+  if (candles.length < MIN_CANDLES) throw new Error(`Only ${candles.length} candles of history`);
+  const tested = testedSides(config.market, interval);
+  // Without tested sides the rule still runs, so its record can be shown.
+  const sides: Side[] = tested.length ? tested : ["long", "short"];
+  const market = marketStats(all, interval);
+  const inputs = computeInputs(candles);
+  const costPercent = roundTripCostPercent(config);
+  const run = replay(candles, inputs, sides, costPercent);
+  const summary: SymbolSummary = {
+    symbol: config.symbol,
     interval,
     market,
-    signal,
-    indicators: ind.snapshots[candles.length - 1] ?? {
-      rsi: null,
-      ema20: null,
-      ema50: null,
-      macd: null,
-      macdSignal: null,
-      macdHistogram: null,
-      macdHistogramPrev: null,
-      bbUpper: null,
-      bbMiddle: null,
-      bbLower: null,
-      stochRsi: null,
-      adx: null,
-      pdi: null,
-      mdi: null,
-      atr: null,
-    },
-    sparkline: downsample(
-      candles.map((c) => c.c),
-      SPARK_POINTS,
-    ),
-    dataSource: host,
+    testedSides: tested,
+    status: currentStatus(candles, inputs, run, sides, market.price),
+    sparkline: all.slice(-SPARK_POINTS).map((c) => c.c),
     updatedAt: now,
   };
+  return { candles, inputs, costPercent, run, summary };
 }
 
-export function buildAnalysis(
-  symbol: string,
-  interval: Interval,
-  candles: Candle[],
-  host: string,
-  market: MarketStats,
-): SymbolAnalysis {
-  const summary = buildSummary(symbol, interval, candles, host, market);
-  const ind = computeIndicators(candles);
-  const start = Math.max(0, candles.length - CHART_CANDLES);
+export function buildSummary(config: SymbolConfig, interval: Interval, all: Candle[], now = Date.now()): SymbolSummary {
+  return evaluate(config, interval, all, now).summary;
+}
 
+export function buildAnalysis(config: SymbolConfig, interval: Interval, all: Candle[], now = Date.now()): SymbolAnalysis {
+  const { candles, inputs, costPercent, run, summary } = evaluate(config, interval, all, now);
+  const start = Math.max(0, all.length - CHART_CANDLES);
   return {
     ...summary,
-    candles: candles.slice(start),
+    candles: all.slice(start),
     series: {
-      ema20: sliceSeries(ind.ema20, start),
-      ema50: sliceSeries(ind.ema50, start),
-      rsi: sliceSeries(ind.rsi, start),
-      macd: sliceSeries(ind.macd, start),
-      macdSignal: sliceSeries(ind.macdSignal, start),
-      macdHistogram: sliceSeries(ind.macdHistogram, start),
-      bbUpper: sliceSeries(ind.bbUpper, start),
-      bbMiddle: sliceSeries(ind.bbMiddle, start),
-      bbLower: sliceSeries(ind.bbLower, start),
-      stochRsi: sliceSeries(ind.stochRsi, start),
-      adx: sliceSeries(ind.adx, start),
-      atr: sliceSeries(ind.atr, start),
+      trend: inputs.trend.slice(start),
+      channelHigh: inputs.high.slice(start),
+      channelLow: inputs.low.slice(start),
+      rsi: rsi(all.map((c) => c.c), 14).slice(start),
     },
-    divergence: divisionInfoFrom(candles, ind),
-    tradeLevels: tradeLevelsOrEmpty(computeTradeLevels(candles, ind)),
-    backtest: runBacktest(candles, ind),
+    costPercent,
+    performance: summarize(run.trades),
+    trades: run.trades,
+    historyFrom: candles[WARMUP].t,
+    dataSource: sourceOf(config),
   };
-}
-
-function tradeLevelsOrEmpty(
-  levels: TradeLevels,
-): TradeLevels {
-  return levels.entry !== null &&
-    levels.stopLoss !== null &&
-    levels.tp1 !== null &&
-    levels.tp2 !== null &&
-    levels.tp3 !== null &&
-    levels.tp4 !== null
-    ? {
-        atr: levels.atr,
-        entry: levels.entry,
-        stopLoss: levels.stopLoss,
-        tp1: levels.tp1,
-        tp2: levels.tp2,
-        tp3: levels.tp3,
-        tp4: levels.tp4,
-        riskPercent: levels.riskPercent,
-        tp1Percent: levels.tp1Percent,
-        tp2Percent: levels.tp2Percent,
-        tp3Percent: levels.tp3Percent,
-        tp4Percent: levels.tp4Percent,
-        riskReward: levels.riskReward,
-      }
-    : {
-        atr: levels.atr ?? null,
-        entry: null,
-        stopLoss: null,
-        tp1: null,
-        tp2: null,
-        tp3: null,
-        tp4: null,
-        riskPercent: null,
-        tp1Percent: null,
-        tp2Percent: null,
-        tp3Percent: null,
-        tp4Percent: null,
-        riskReward: null,
-      };
 }
