@@ -31,7 +31,11 @@ years of data. As of 8 December 2026, 3 of 30 passed:
 
 Forex failed on every timeframe. Everything else is marked "No trade" in the app. The
 limits of these tests (surviving coins, correlated trades, no overnight financing,
-drawdown on closed trades only) are listed on the Test results page.
+drawdown on closed trades only) are listed on the Tests page.
+
+"Strong buy" marks a breakout where both parts averaged at least 0.30×; today that is crypto
+daily. It grades the market and timeframe, not the single chart: four chart-level strength
+measures were tried and none held up in both parts. "Sell" means close a held position.
 
 ## Commands
 
@@ -45,6 +49,7 @@ drawdown on closed trades only) are listed on the Test results page.
 
 ## API
 
+- `GET /api/now`: status of every chart where the rule passed, across timeframes
 - `GET /api/signals?interval=1d`: status of every instrument
 - `GET /api/analysis?symbol=BTCUSDT&interval=1d`: candles, status and trade history for one
 - `GET /api/rate?from=USD&to=ZAR`: exchange rate for position sizing

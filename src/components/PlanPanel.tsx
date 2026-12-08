@@ -26,6 +26,21 @@ export function PlanPanel({ analysis, onEditAccount }: { analysis: SymbolAnalysi
   const dir = status.side === "long" ? 1 : -1;
   const verb = status.side === "long" ? "Buy" : "Sell";
 
+  if (status.kind === "exit") {
+    return (
+      <Panel title="If you are already in">
+        <dl className="divide-y divide-line">
+          <Row label="Stop that was hit" strong>{formatPrice(status.stop!)}</Row>
+          <Row label="Price now">{formatPrice(market.price)}</Row>
+        </dl>
+        <p className="mt-3 text-sm text-soft">
+          A stop order at your broker should already have closed this. If you had none, the rule&apos;s answer is to close it
+          now. Not in? Wait for the next breakout.
+        </p>
+      </Panel>
+    );
+  }
+
   if (status.kind === "hold") {
     return (
       <Panel title="If you are already in">

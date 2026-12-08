@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Segmented, toneOf } from "@/components/ui";
 import { formatPercent, formatPrice } from "@/lib/format";
 import { getSymbolConfig, MARKETS } from "@/lib/symbols";
+import { verdictOf } from "@/lib/verdict";
 import type { Market, SignalsResponse, SymbolSummary } from "@/lib/types";
 
 function Spark({ values }: { values: number[] }) {
@@ -20,8 +21,9 @@ function Spark({ values }: { values: number[] }) {
 
 function note(s: SymbolSummary): string {
   if (s.testedSides.length === 0) return getSymbolConfig(s.symbol).description;
-  if (s.status.kind === "enter") return s.status.side === "long" ? "Buy setup" : "Sell setup";
-  if (s.status.kind === "hold") return `Running, stop ${formatPrice(s.status.stop!)}`;
+  if (s.status.kind === "enter") return verdictOf(s);
+  if (s.status.kind === "exit") return `${verdictOf(s)} if you are in`;
+  if (s.status.kind === "hold") return `Hold, stop ${formatPrice(s.status.stop!)}`;
   return `Needs ${formatPercent(s.status.triggerDistancePercent!, 1)}`;
 }
 
@@ -78,6 +80,7 @@ export function InstrumentList({
   const distance = (s: SymbolSummary) => Math.abs(s.status.triggerDistancePercent ?? 0);
   const groups = [
     { title: "Setups now", items: tested.filter((s) => s.status.kind === "enter"), empty: "None right now. Most days have none." },
+    { title: "Stopped out", items: tested.filter((s) => s.status.kind === "exit") },
     {
       title: "Closest to a breakout",
       items: tested.filter((s) => s.status.kind === "wait").sort((a, b) => distance(a) - distance(b)),

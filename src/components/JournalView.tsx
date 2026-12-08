@@ -116,7 +116,7 @@ export function JournalView({ onOpen, onBrowse }: { onOpen: (t: JournalTrade) =>
         <div className="rounded-xl bg-panel p-6">
           <p>No trades yet. When a setup appears, open it and choose &ldquo;Practise this trade&rdquo;.</p>
           <button type="button" onClick={onBrowse} className="mt-4 rounded-lg bg-act px-4 py-2 font-semibold text-ground hover:brightness-110">
-            See the markets
+            See what to trade now
           </button>
         </div>
       ) : (

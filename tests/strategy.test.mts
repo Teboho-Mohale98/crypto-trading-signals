@@ -5,7 +5,8 @@ import { aggregate, closedOnly, foldLiveTick } from "@/lib/candles";
 import { advance, type JournalTrade } from "@/lib/journal";
 import { sizePosition } from "@/lib/sizing";
 import { computeInputs, currentStatus, multipleAt, replay, stopFill, trail } from "@/lib/strategy";
-import type { Candle, OpenTrade } from "@/lib/types";
+import type { Candle, Interval, OpenTrade, Side, Status } from "@/lib/types";
+import { verdictOf } from "@/lib/verdict";
 
 const HOUR = 3_600_000;
 
@@ -50,6 +51,32 @@ test("a pending signal becomes a position on the next candle", () => {
   const run = replay(before, bx, ["long"], 0);
   assert.equal(run.pending, "long");
   assert.equal(currentStatus(before, bx, run, ["long"], before[at - 1].c).kind, "enter");
+});
+
+test("a stopped position reads as exit, during the candle and after it closes", () => {
+  const all = walk(1500);
+  const trade = replay(all, computeInputs(all), ["long"], 0).trades[2];
+  const at = all.findIndex((c) => c.t === trade.exitTime);
+  const statusOf = (part: Candle[], price: number) => {
+    const x = computeInputs(part);
+    return currentStatus(part, x, replay(part, x, ["long"], 0), ["long"], price);
+  };
+  const before = all.slice(0, at);
+  assert.equal(statusOf(before, before[at - 1].c).kind, "hold");
+  assert.equal(statusOf(before, trade.exit * 0.999).kind, "exit");
+  assert.equal(statusOf(all.slice(0, at + 1), all[at].c).kind, "exit");
+  assert.notEqual(statusOf(all.slice(0, at + 2), all[at + 1].c).kind, "exit");
+});
+
+test("verdicts follow the evidence", () => {
+  const status = { side: "long", kind: "enter" } as Status;
+  const of = (symbol: string, interval: Interval, testedSides: Side[], kind: Status["kind"] = "enter") =>
+    verdictOf({ symbol, interval, testedSides, status: { ...status, kind } });
+  assert.equal(of("BTCUSDT", "1d", ["long"]), "Strong buy");
+  assert.equal(of("BTCUSDT", "4h", ["long"]), "Buy");
+  assert.equal(of("^GSPC", "1d", ["long"]), "Buy");
+  assert.equal(of("^GSPC", "1d", ["long"], "exit"), "Sell");
+  assert.equal(of("EURCAD=X", "15m", []), "No trade");
 });
 
 test("the wait trigger is exactly the level that fires an entry", () => {

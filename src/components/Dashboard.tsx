@@ -8,42 +8,45 @@ import { EvidenceView } from "@/components/EvidenceView";
 import { InstrumentList } from "@/components/InstrumentList";
 import { InstrumentView } from "@/components/InstrumentView";
 import { JournalView, useJournalUpdates } from "@/components/JournalView";
+import { NowView } from "@/components/NowView";
 import { formatMoney } from "@/lib/format";
 import { accountStore, alertStore, journalStore } from "@/lib/store";
 import { findInstrument, getSymbolConfig, INSTRUMENTS, parseInterval } from "@/lib/symbols";
-import type { Interval, SignalsResponse } from "@/lib/types";
+import type { Interval, NowResponse, SignalsResponse } from "@/lib/types";
 import { usePolled } from "@/lib/use-polled";
+import { verdictOf } from "@/lib/verdict";
 
-type View = "markets" | "journal" | "evidence";
+type View = "now" | "markets" | "journal" | "evidence";
 
 const VIEWS: { value: View; label: string }[] = [
+  { value: "now", label: "Trade now" },
   { value: "markets", label: "Markets" },
   { value: "journal", label: "Journal" },
-  { value: "evidence", label: "Test results" },
+  { value: "evidence", label: "Tests" },
 ];
 
-function navigate(next: { view?: View; symbol?: string; interval: Interval }) {
+function navigate(next: { view: View; symbol?: string; interval: Interval }) {
   const params = new URLSearchParams();
-  if (next.view && next.view !== "markets") params.set("view", next.view);
+  // A symbol alone means its chart, so older shared links keep working.
+  if (!next.symbol && next.view !== "now") params.set("view", next.view);
   if (next.symbol) params.set("symbol", next.symbol);
   params.set("interval", next.interval);
   window.history.pushState(null, "", `?${params}`);
 }
 
 /** Announce each new setup once, while the page is open. */
-function useSetupAlerts(data: SignalsResponse | null) {
+function useSetupAlerts(data: NowResponse | null) {
   const seen = alertStore.use();
   useEffect(() => {
     if (!data || !seen || !("Notification" in window) || Notification.permission !== "granted") return;
     const fresh = data.results
-      .filter((r) => r.testedSides.length > 0 && r.status.kind === "enter")
+      .filter((r) => r.status.kind === "enter")
       .map((r) => ({ r, key: `${r.symbol}|${r.interval}|${r.status.signalTime}` }))
       .filter(({ key }) => !seen.includes(key));
     if (fresh.length === 0) return;
     alertStore.set([...seen, ...fresh.map((f) => f.key)].slice(-200));
     for (const { r, key } of fresh) {
-      const name = getSymbolConfig(r.symbol).label;
-      new Notification(`${name}: ${r.status.side === "long" ? "buy" : "sell"} setup`, {
+      new Notification(`${verdictOf(r)}: ${getSymbolConfig(r.symbol).label}`, {
         body: "Open SignalDesk for the stop and size.",
         tag: key,
       });
@@ -76,7 +79,7 @@ function AlertButton() {
 
 export function Dashboard() {
   const params = useSearchParams();
-  const view = VIEWS.find((v) => v.value === params.get("view"))?.value ?? "markets";
+  const view = VIEWS.find((v) => v.value === params.get("view"))?.value ?? (params.has("symbol") ? "markets" : "now");
   const interval = parseInterval(params.get("interval"));
   const chosen = findInstrument(params.get("symbol"))?.symbol;
 
@@ -84,10 +87,11 @@ export function Dashboard() {
   const alertsOn = alertStore.use() !== null;
   const openTrades = journalStore.use().filter((t) => !t.closed).length;
   const [editing, setEditing] = useState(false);
-  const { data, error } = usePolled<SignalsResponse>(`/api/signals?interval=${interval}`, 60_000, alertsOn);
+  const now = usePolled<NowResponse>("/api/now", 60_000, alertsOn);
+  const { data, error } = usePolled<SignalsResponse>(`/api/signals?interval=${interval}`, 60_000);
 
   useJournalUpdates();
-  useSetupAlerts(data);
+  useSetupAlerts(now.data);
 
   const symbol = chosen ?? INSTRUMENTS[0].symbol;
 
@@ -103,7 +107,7 @@ export function Dashboard() {
                 type="button"
                 aria-current={view === v.value ? "page" : undefined}
                 onClick={() => navigate({ view: v.value, interval })}
-                className={`flex-1 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap ${view === v.value ? "bg-raised font-medium" : "text-soft hover:text-ink"}`}
+                className={`flex-1 rounded-lg px-2 py-1.5 text-sm whitespace-nowrap sm:px-3 ${view === v.value ? "bg-raised font-medium" : "text-soft hover:text-ink"}`}
               >
                 {v.label}
                 {v.value === "journal" && openTrades > 0 && <span className="ml-1.5 text-act">{openTrades}</span>}
@@ -124,6 +128,17 @@ export function Dashboard() {
       </header>
 
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4">
+        {view === "now" && (
+          <NowView
+            data={now.data}
+            error={now.error}
+            onOpen={(s) => {
+              navigate({ view: "markets", symbol: s.symbol, interval: s.interval });
+              window.scrollTo({ top: 0 });
+            }}
+            onEvidence={() => navigate({ view: "evidence", interval })}
+          />
+        )}
         {view === "markets" && (
           <div className="grid gap-6 lg:grid-cols-[21rem_minmax(0,1fr)]">
             <aside className={`lg:sticky lg:top-4 lg:flex lg:h-[calc(100dvh-2rem)] lg:flex-col ${chosen ? "hidden" : ""}`}>
@@ -132,7 +147,7 @@ export function Dashboard() {
                 error={error}
                 activeSymbol={symbol}
                 onSelect={(s) => {
-                  navigate({ symbol: s, interval });
+                  navigate({ view: "markets", symbol: s, interval });
                   window.scrollTo({ top: 0 });
                 }}
               />
@@ -141,8 +156,8 @@ export function Dashboard() {
               <InstrumentView
                 symbol={symbol}
                 interval={interval}
-                onInterval={(i) => navigate({ symbol, interval: i })}
-                onBack={() => navigate({ interval })}
+                onInterval={(i) => navigate({ view: "markets", symbol, interval: i })}
+                onBack={() => navigate({ view: "markets", interval })}
                 onEditAccount={() => setEditing(true)}
                 onEvidence={() => navigate({ view: "evidence", interval })}
               />
@@ -151,13 +166,13 @@ export function Dashboard() {
         )}
         {view === "journal" && (
           <JournalView
-            onOpen={(t) => navigate({ symbol: t.symbol, interval: t.interval })}
-            onBrowse={() => navigate({ interval: "1d" })}
+            onOpen={(t) => navigate({ view: "markets", symbol: t.symbol, interval: t.interval })}
+            onBrowse={() => navigate({ view: "now", interval: "1d" })}
           />
         )}
         {view === "evidence" && (
           <EvidenceView
-            onOpen={(market, i) => navigate({ symbol: INSTRUMENTS.find((s) => s.market === market)!.symbol, interval: i })}
+            onOpen={(market, i) => navigate({ view: "markets", symbol: INSTRUMENTS.find((s) => s.market === market)!.symbol, interval: i })}
           />
         )}
       </main>

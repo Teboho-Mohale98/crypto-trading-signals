@@ -4,11 +4,12 @@ import { PlanPanel } from "@/components/PlanPanel";
 import { PriceChart } from "@/components/PriceChart";
 import { RecordPanel } from "@/components/RecordPanel";
 import { Panel, Row, Segmented, toneOf } from "@/components/ui";
-import { evidenceFor } from "@/lib/evidence";
+import { evidenceFor, isStrong } from "@/lib/evidence";
 import { formatDate, formatMultiple, formatPercent, formatPrice } from "@/lib/format";
 import { getSymbolConfig, INTERVALS, MARKETS } from "@/lib/symbols";
 import type { Interval, SymbolAnalysis } from "@/lib/types";
 import { usePolled } from "@/lib/use-polled";
+import { verdictOf } from "@/lib/verdict";
 
 function instruction(a: SymbolAnalysis): { title: string; detail: string } {
   const { status: s } = a;
@@ -23,13 +24,19 @@ function instruction(a: SymbolAnalysis): { title: string; detail: string } {
   }
   if (s.kind === "enter") {
     return {
-      title: long ? "Buy setup" : "Sell setup",
-      detail: `The last ${chart} candle closed ${long ? "above" : "below"} its previous 20. The tested entry is the open of the candle forming now, so the later you act, the less the test applies.`,
+      title: verdictOf(a),
+      detail: `${isStrong(getSymbolConfig(a.symbol).market, a.interval, s.side) ? "This market and timeframe had the best test results. " : ""}The last ${chart} candle closed ${long ? "above" : "below"} its previous 20. The tested entry is the open of the candle forming now, so the later you act, the less the test applies.`,
+    };
+  }
+  if (s.kind === "exit") {
+    return {
+      title: `${verdictOf(a)} if you are in`,
+      detail: `Price hit the trailing stop at ${formatPrice(s.stop!)}, so the rule is out. This is not a signal to bet the other way.`,
     };
   }
   if (s.kind === "hold") {
     return {
-      title: "Trend running: too late to enter",
+      title: "Hold if you are in, too late to enter",
       detail: `The rule entered on ${formatDate(s.position!.entryTime, a.interval)} at ${formatPrice(s.position!.entry)}. Its stop is now ${formatPrice(s.stop!)}.`,
     };
   }

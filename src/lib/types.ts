@@ -53,9 +53,10 @@ export interface OpenTrade {
 /**
  * enter: the last closed candle broke out; the tested entry is now.
  * hold:  the breakout happened earlier and the trailing stop has not been hit.
+ * exit:  the trailing stop was hit on the last closed candle, or price is through it now.
  * wait:  nothing to do until `trigger` is broken on a candle close.
  */
-export type StatusKind = "enter" | "hold" | "wait";
+export type StatusKind = "enter" | "hold" | "exit" | "wait";
 
 export interface Status {
   kind: StatusKind;
@@ -63,7 +64,7 @@ export interface Status {
   /** Close beyond this level to trigger an entry (wait only). */
   trigger: number | null;
   triggerDistancePercent: number | null;
-  /** Stop for a trade taken now (enter), or the current trailing stop (hold). */
+  /** Stop for a trade taken now (enter), the trailing stop (hold), or the stop that was hit (exit). */
   stop: number | null;
   position: OpenTrade | null;
   atr: number;
@@ -132,6 +133,12 @@ export interface SymbolAnalysis extends SymbolSummary {
   trades: Trade[];
   historyFrom: number;
   dataSource: string;
+}
+
+export interface NowResponse {
+  results: SymbolSummary[];
+  checked: number;
+  total: number;
 }
 
 export interface SignalsResponse {

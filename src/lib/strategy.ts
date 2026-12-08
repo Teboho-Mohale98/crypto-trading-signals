@@ -148,15 +148,30 @@ export function currentStatus(
     };
   }
   if (run.open) {
+    const through = dirOf(run.open.side) * (price - run.open.stop) <= 0;
     return {
       ...base,
-      kind: "hold",
+      kind: through ? "exit" : "hold",
       side: run.open.side,
       trigger: null,
       triggerDistancePercent: null,
       stop: run.open.stop,
       position: run.open,
       trendOk: onSide(run.open.side),
+    };
+  }
+
+  const last = run.trades[run.trades.length - 1];
+  if (last && last.exitTime === candles[i].t) {
+    return {
+      ...base,
+      kind: "exit",
+      side: last.side,
+      trigger: null,
+      triggerDistancePercent: null,
+      stop: last.exit,
+      position: null,
+      trendOk: onSide(last.side),
     };
   }
 
